@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Flappy Bird Clone</title>
+<style>
+  * {
+    margin: 0; padding: 0; box-sizing: border-box;
+  }
+  body, html {
+    height: 100%;
+    overflow: hidden;
+    background: linear-gradient(to top, #4facfe 0%, #00f2fe 100%);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas {
+    display: block;
+    margin: 0 auto;
+    background: #87CEEB; /* sky blue */
+    border: 2px solid #000;
+    border-radius: 10px;
+  }
+  #ui {
+    position: absolute;
+    top: 20px;
+    width: 100%;
+    text-align: center;
+    color: #fff;
+    font-weight: bold;
+    text-shadow: 1px 1px 3px #000;
+  }
+  button {
+    background: #28a745;
+    border: none;
+    padding: 10px 25px;
+    color: white;
+    font-size: 1.2rem;
+    cursor: pointer;
+    border-radius: 8px;
+    margin-top: 15px;
+    box-shadow: 0 5px #1e7e34;
+    transition: background 0.3s ease;
+  }
+  button:hover {
+    background: #218838;
+  }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <h1 id="title">Flappy Bird Clone</h1>
+  <button id="startBtn">Start Game</button>
+  <div id="scoreDisplay" style="display:none; font-size: 24px; margin-top: 15px;">Score: 0</div>
+  <div id="gameOver" style="display:none; font-size: 28px; margin-top: 20px; color: #ff5555;">
+    Game Over!<br />
+    <button id="restartBtn">Restart</button>
+  </div>
+</div>
+
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const startBtn = document.getElementById('startBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const title = document.getElementById('title');
+  const scoreDisplay = document.getElementById('scoreDisplay');
+  const gameOverUI = document.getElementById('gameOver');
+
+  // Game variables
+  const GRAVITY = 0.6;
+  const JUMP = -10;
+  const PIPE_WIDTH = 60;
+  const PIPE_GAP = 150;
+  const PIPE_DISTANCE = 200;
+  const BIRD_SIZE = 30;
+  const LAND_HEIGHT = 100;
+
+  let bird;
+  let pipes;
+  let frameCount;
+  let score;
+  let gameRunning;
+
+  // Bird object
+  class Bird {
+    constructor() {
+      this.x = 100;
+      this.y = canvas.height / 2;
+      this.velocity = 0;
+      this.width = BIRD_SIZE;
+      this.height = BIRD_SIZE;
+    }
+    draw() {
+      ctx.fillStyle = '#ffdd00';
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y, this.width / 2, this.height / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // eye
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(this.x + 5, this.y - 5, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    update() {
+      this.velocity += GRAVITY;
+      this.y += this.velocity;
+
+      if (this.y + this.height / 2 > canvas.height - LAND_HEIGHT) {
+        this.y = canvas.height - LAND_HEIGHT - this.height / 2;
+        this.velocity = 0;
+        return true; // hit the ground
+      }
+      if (this.y - this.height / 2 < 0) {
+        this.y = this.height / 2;
+        this.velocity = 0;
+      }
+      return false;
+    }
+    jump() {
+      this.velocity = JUMP;
+    }
+    getBounds() {
+      return {
+        left: this.x - this.width / 2,
+        right: this.x + this.width / 2,
+        top: this.y - this.height / 2,
+        bottom: this.y + this.height / 2,
+      };
+    }
+  }
+
+  // Pipe object
+  class Pipe {
+    constructor(x, topHeight) {
+      this.x = x;
+      this.topHeight = topHeight;
+      this.bottomY = this.topHeight + PIPE_GAP;
+      this.passed = false;
+    }
+    draw() {
+      // Top pipe
+      ctx.fillStyle = '#228B22';
+      ctx.fillRect(this.x, 0, PIPE_WIDTH, this.topHeight);
+      // Bottom pipe
+      ctx.fillRect(this.x, this.bottomY, PIPE_WIDTH, canvas.height - this.bottomY - LAND_HEIGHT);
+      // Pipe details
+      ctx.fillStyle = '#006400';
+      ctx.fillRect(this.x, this.topHeight - 15, PIPE_WIDTH, 15);
+      ctx.fillRect(this.x, this.bottomY, PIPE_WIDTH, 15);
+    }
+    update() {
+      this.x -= 3;
+    }
+    getTopBounds() {
+      return { left: this.x, right: this.x + PIPE_WIDTH, top: 0, bottom: this.topHeight };
+    }
+    getBottomBounds() {
+      return { left: this.x, right: this.x + PIPE_WIDTH, top: this.bottomY, bottom: canvas.height - LAND_HEIGHT };
+    }
+  }
+
+  // Draw background (sky with clouds and green land)
+  function drawBackground() {
+    // Sky is done by canvas background color
+
+    // Clouds
+    function drawCloud(x, y, scale = 1) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 20 * scale, 15 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 20 * scale, y - 10 * scale, 20 * scale, 15 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 40 * scale, y, 20 * scale, 15 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawCloud(80, 100);
+    drawCloud(200, 140, 1.2);
+    drawCloud(320, 110, 0.8);
+
+    // Green land far away (hill)
+    ctx.fillStyle = '#228B22';
+    ctx.beginPath();
+    ctx.moveTo(0, canvas.height - LAND_HEIGHT);
+    ctx.quadraticCurveTo(100, canvas.height - LAND_HEIGHT - 80, 200, canvas.height - LAND_HEIGHT);
+    ctx.quadraticCurveTo(300, canvas.height - LAND_HEIGHT - 80, 400, canvas.height - LAND_HEIGHT);
+    ctx.lineTo(400, canvas.height);
+    ctx.lineTo(0, canvas.height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Land front (darker green)
+    ctx.fillStyle = '#006400';
+    ctx.fillRect(0, canvas.height - LAND_HEIGHT, canvas.width, LAND_HEIGHT);
+  }
+
+  // Check collision between bird and pipe
+  function checkCollision(birdBounds, pipeBounds) {
+    return !(
+      birdBounds.right < pipeBounds.left ||
+      birdBounds.left > pipeBounds.right ||
+      birdBounds.bottom < pipeBounds.top ||
+      birdBounds.top > pipeBounds.bottom
+    );
+  }
+
+  // Game loop
+  function gameLoop() {
+    if (!gameRunning) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    drawBackground();
+
+    // Update bird
+    const hitGround = bird.update();
+    bird.draw();
+
+    // Update pipes
+    pipes.forEach((pipe, i) => {
+      pipe.update();
+      pipe.draw();
+
+      // Check if bird passed the pipe
+      if (!pipe.passed && pipe.x + PIPE_WIDTH < bird.x) {
+        pipe.passed = true;
+        score++;
+        scoreDisplay.textContent = 'Score: ' + score;
+      }
+
+      // Check collision with top pipe
+      if (checkCollision(bird.getBounds(), pipe.getTopBounds()) || checkCollision(bird.getBounds(), pipe.getBottomBounds())) {
+        endGame();
+      }
+
+      // Remove pipes that go off screen
+      if (pipe.x + PIPE_WIDTH < 0) {
+        pipes.splice(i, 1);
+      }
+    });
+
+    // Add new pipes
+    if (frameCount % PIPE_DISTANCE === 0) {
+      const minHeight = 50;
+      const maxHeight = canvas.height - LAND_HEIGHT - PIPE_GAP - minHeight;
+      const topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+      pipes.push(new Pipe(canvas.width, topHeight));
+    }
+
+    frameCount++;
+    if (hitGround) {
+      endGame();
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // Start game
+  function startGame() {
+    bird = new Bird();
+    pipes = [];
+    frameCount = 0;
+    score = 0;
+    gameRunning = true;
+
+    title.style.display = 'none';
+    startBtn.style.display = 'none';
+    gameOverUI.style.display = 'none';
+    scoreDisplay.style.display = 'block';
+    scoreDisplay.textContent = 'Score: 0';
+
+    gameLoop();
+  }
+
+  // End game
+  function endGame() {
+    gameRunning = false;
+    gameOverUI.style.display = 'block';
+  }
+
+  // Restart game
+  function restartGame() {
+    startGame();
+  }
+
+  // Handle user input
+  function onJump() {
+    if (!gameRunning) return;
+    bird.jump();
+  }
+
+  // Event listeners
+  startBtn.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', restartGame);
+
+  // Jump on space or click or tap
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      onJump();
+    }
+  });
+  canvas.addEventListener('click', onJump);
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    onJump();
+  });
+
+})();
+</script>
+
+</body>
+</html>
